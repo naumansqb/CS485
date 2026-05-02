@@ -1,0 +1,1332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Code Reviewer — App</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/marked@4/marked.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" crossorigin="anonymous"></script>
+  <script type="text/babel" src="tweaks-panel.jsx"></script>
+
+  <style>
+    :root {
+      --bg:           #080c10;
+      --surface:      #0e1420;
+      --surface2:     #141d2e;
+      --surface3:     #192435;
+      --border:       #1e2d45;
+      --border2:      #243550;
+      --text:         #dde6f0;
+      --muted:        #5a7090;
+      --dim:          #2e4060;
+      --accent:       oklch(62% 0.22 265);
+      --accent-soft:  oklch(62% 0.22 265 / 0.12);
+      --accent-glow:  oklch(62% 0.22 265 / 0.25);
+      --green:        oklch(68% 0.18 145);
+      --amber:        oklch(76% 0.16 80);
+      --red:          oklch(62% 0.2 25);
+      --radius:       4px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Space Grotesk', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    header {
+      height: 52px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+
+    .back-link {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--muted);
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: color 0.15s;
+      flex-shrink: 0;
+    }
+    .back-link:hover { color: var(--text); }
+
+    .header-divider {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+    }
+
+    .header-logo {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .logo-dot {
+      width: 7px; height: 7px;
+      background: var(--accent);
+      border-radius: 50%;
+      box-shadow: 0 0 6px var(--accent);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.7)} }
+
+    .header-status {
+      margin-left: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 3px 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .status-dot {
+      width: 5px; height: 5px;
+      background: var(--green);
+      border-radius: 50%;
+      box-shadow: 0 0 4px var(--green);
+    }
+
+    /* ── Main layout ── */
+    .app-body {
+      display: grid;
+      grid-template-columns: 420px 1fr;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Left panel ── */
+    .left-panel {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      overflow: hidden;
+    }
+
+    /* Input mode toggle */
+    .input-toggle {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .toggle-btn {
+      flex: 1;
+      padding: 10px 16px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      letter-spacing: 0.05em;
+      transition: color 0.15s, background 0.15s;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border-bottom: 2px solid transparent;
+    }
+    .toggle-btn:hover { color: var(--text); }
+    .toggle-btn.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    /* Code area */
+    .code-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .code-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+    }
+    .char-count {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      color: var(--dim);
+    }
+    .char-count.warn { color: var(--red); }
+
+    textarea#codeInput {
+      flex: 1;
+      background: var(--bg);
+      color: var(--text);
+      border: none;
+      outline: none;
+      resize: none;
+      padding: 16px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12.5px;
+      line-height: 1.65;
+      tab-size: 2;
+      width: 100%;
+    }
+    textarea#codeInput::placeholder { color: var(--dim); }
+
+    /* GitHub panel */
+    .github-panel {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      padding: 24px 20px;
+      gap: 16px;
+    }
+    .github-panel.active { display: flex; }
+
+    .gh-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+    .gh-sub {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .gh-input-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .gh-input {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .gh-input:focus { border-color: var(--accent); }
+    .gh-input::placeholder { color: var(--dim); }
+
+    .gh-btn {
+      align-self: flex-start;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 8px 20px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      cursor: pointer;
+      transition: box-shadow 0.2s, opacity 0.15s;
+      letter-spacing: 0.04em;
+      clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+    }
+    .gh-btn:hover { box-shadow: 0 0 16px var(--accent-glow); }
+    .gh-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .gh-msg {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      line-height: 1.5;
+    }
+    .gh-msg.ok  { color: var(--green); }
+    .gh-msg.err { color: var(--red); }
+
+    .gh-example {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 12px 14px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+    .gh-ex-label { color: var(--dim); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 6px; }
+
+    /* ── Controls bar ── */
+    .controls-bar {
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--surface2);
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .lang-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .lang-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      flex-shrink: 0;
+    }
+
+    select#langSelect {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      font-size: 12px;
+      font-family: 'JetBrains Mono', monospace;
+      cursor: pointer;
+      outline: none;
+      flex: 1;
+      transition: border-color 0.15s;
+    }
+    select#langSelect:focus { border-color: var(--accent); }
+
+    /* Mode cards */
+    .modes-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+
+    .mode-btn {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      text-align: left;
+      transition: border-color 0.15s, background 0.15s;
+      position: relative;
+      overflow: hidden;
+    }
+    .mode-btn::after {
+      content: '';
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 2px;
+      background: var(--accent);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.2s;
+    }
+    .mode-btn:hover { background: var(--surface); border-color: var(--border2); }
+    .mode-btn:hover::after { transform: scaleX(1); }
+    .mode-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .mode-btn:disabled::after { display: none; }
+
+    .mode-btn-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .mode-btn-icon { font-size: 13px; }
+    .mode-btn-name {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+    .mode-btn-desc {
+      font-size: 10.5px;
+      color: var(--muted);
+      line-height: 1.4;
+      padding-left: 19px;
+    }
+
+    /* ── Right panel ── */
+    .right-panel {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Tab bar */
+    .tab-bar {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+
+    .tab {
+      padding: 11px 18px;
+      font-size: 12px;
+      font-weight: 500;
+      font-family: 'Space Grotesk', sans-serif;
+      color: var(--muted);
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+      transition: color 0.12s;
+      white-space: nowrap;
+    }
+    .tab:hover { color: var(--text); }
+    .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+
+    /* Results */
+    .results-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 28px 32px;
+    }
+
+    /* Empty state */
+    .empty-state {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      text-align: center;
+    }
+
+    .empty-icon {
+      width: 52px; height: 52px;
+      border: 1px solid var(--border2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      margin-bottom: 6px;
+      color: var(--dim);
+    }
+
+    .empty-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+    .empty-sub {
+      font-size: 13px;
+      color: var(--muted);
+      max-width: 280px;
+      line-height: 1.6;
+    }
+
+    .empty-steps {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      text-align: left;
+      width: 100%;
+      max-width: 320px;
+    }
+    .empty-step {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-top: none;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .empty-step:first-child { border-top: 1px solid var(--border); }
+    .step-n {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      color: var(--accent);
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    /* Loading */
+    .loading {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 13px;
+      padding: 4px 0;
+    }
+    .spinner {
+      width: 16px; height: 16px;
+      border: 2px solid var(--border2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Error */
+    .error-box {
+      background: oklch(62% 0.2 25 / 0.08);
+      border: 1px solid oklch(62% 0.2 25 / 0.3);
+      padding: 12px 16px;
+      font-size: 13px;
+      color: var(--red);
+      line-height: 1.5;
+    }
+
+    /* Markdown */
+    .md h2 {
+      font-size: 14px;
+      font-weight: 700;
+      margin: 24px 0 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      color: #eef4fc;
+      letter-spacing: -0.01em;
+    }
+    .md h2:first-child { margin-top: 0; }
+    .md h3 { font-size: 13px; font-weight: 600; margin: 14px 0 6px; color: var(--text); }
+    .md p { font-size: 13px; line-height: 1.75; margin-bottom: 10px; color: var(--text); }
+    .md ul, .md ol { padding-left: 20px; margin-bottom: 10px; }
+    .md li { font-size: 13px; line-height: 1.7; margin-bottom: 4px; }
+    .md code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      background: var(--surface3);
+      padding: 2px 5px;
+      color: oklch(72% 0.18 295);
+    }
+    .md pre {
+      overflow-x: auto;
+      margin-bottom: 14px;
+      border: 1px solid var(--border);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .md pre code { background: none; padding: 0; color: inherit; }
+    .md strong { font-weight: 700; color: #eef4fc; }
+    .md em { font-style: italic; color: var(--muted); }
+    .md hr { border: none; border-top: 1px solid var(--border); margin: 18px 0; }
+    .md a { color: var(--accent); text-decoration: none; }
+    .md a:hover { text-decoration: underline; }
+
+    /* ── Floating chat ── */
+    .chat-fab {
+      position: fixed;
+      bottom: 28px;
+      right: 28px;
+      width: 48px; height: 48px;
+      background: var(--accent);
+      border: none;
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      z-index: 500;
+      box-shadow: 0 4px 20px oklch(62% 0.22 265 / 0.35);
+      transition: transform 0.2s, box-shadow 0.2s;
+      clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+    }
+    .chat-fab:hover {
+      transform: scale(1.08);
+      box-shadow: 0 6px 28px oklch(62% 0.22 265 / 0.5);
+    }
+    .chat-fab.visible { display: flex; }
+    .chat-fab-badge {
+      position: absolute;
+      top: -4px; right: -4px;
+      background: var(--red);
+      color: #fff;
+      font-size: 9px;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      width: 16px; height: 16px;
+      border-radius: 50%;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    .chat-fab-badge.visible { display: flex; }
+
+    /* Chat drawer */
+    .chat-drawer {
+      position: fixed;
+      bottom: 92px;
+      right: 28px;
+      width: 380px;
+      background: var(--surface);
+      border: 1px solid var(--border2);
+      box-shadow: 0 16px 48px rgba(0,0,0,0.5);
+      z-index: 490;
+      display: none;
+      flex-direction: column;
+      max-height: 520px;
+      clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+    }
+    .chat-drawer.open { display: flex; }
+
+    .chat-drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .chat-drawer-title {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .chat-drawer-title::before {
+      content: '';
+      width: 6px; height: 6px;
+      background: var(--green);
+      border-radius: 50%;
+      box-shadow: 0 0 5px var(--green);
+    }
+    .chat-close {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+      padding: 2px 6px;
+      transition: color 0.15s;
+    }
+    .chat-close:hover { color: var(--text); }
+
+    .chat-history {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 80px;
+    }
+
+    .chat-row { display: flex; }
+    .chat-row.user { justify-content: flex-end; }
+
+    .chat-bubble {
+      max-width: 85%;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .chat-row.user .chat-bubble {
+      background: var(--accent);
+      color: #fff;
+      clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
+    }
+    .chat-row.ai .chat-bubble {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%, 0 6px);
+    }
+    .chat-row.ai .chat-bubble .md p { font-size: 12px; margin-bottom: 4px; }
+    .chat-row.ai .chat-bubble .md h2 { font-size: 12px; margin: 8px 0 4px; }
+    .chat-row.ai .chat-bubble .md pre { margin-bottom: 4px; }
+
+    .chat-thinking {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 0;
+    }
+    .dots span {
+      display: inline-block;
+      width: 4px; height: 4px;
+      background: var(--muted);
+      border-radius: 50%;
+      animation: dot-bounce 1.2s ease-in-out infinite;
+    }
+    .dots span:nth-child(2) { animation-delay: 0.2s; }
+    .dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes dot-bounce {
+      0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }
+      40%            { transform: translateY(-5px); opacity: 1; }
+    }
+
+    .chat-input-area {
+      padding: 10px 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .chat-input {
+      flex: 1;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-family: 'Space Grotesk', sans-serif;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .chat-input:focus { border-color: var(--accent); }
+    .chat-input::placeholder { color: var(--dim); }
+
+    .chat-send {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 8px 14px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      cursor: pointer;
+      transition: box-shadow 0.2s;
+      flex-shrink: 0;
+      clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 5px 100%, 0 calc(100% - 5px));
+    }
+    .chat-send:hover { box-shadow: 0 0 12px var(--accent-glow); }
+    .chat-send:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border2); }
+    ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+    /* ── Responsive ── */
+    @media (max-width: 860px) {
+      .app-body { grid-template-columns: 1fr; }
+      .left-panel { height: 50vh; border-right: none; border-bottom: 1px solid var(--border); }
+      .right-panel { min-height: 50vh; }
+      .chat-drawer { width: calc(100vw - 40px); right: 20px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Header -->
+<header>
+  <a href="landing.html" class="back-link">← Home</a>
+  <div class="header-divider"></div>
+  <div class="header-logo">
+    <div class="logo-dot"></div>
+    AI Code Reviewer
+  </div>
+  <div class="header-status">
+    <div class="status-dot"></div>
+    20 analyses / hr
+  </div>
+</header>
+
+<div class="app-body">
+
+  <!-- ── Left panel ── -->
+  <div class="left-panel">
+
+    <!-- Input toggle: Paste / GitHub -->
+    <div class="input-toggle">
+      <button class="toggle-btn active" id="togglePaste">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="9" height="12" rx="1"/><path d="M7 2V1h5a1 1 0 011 1v11h-1"/></svg>
+        Paste Code
+      </button>
+      <button class="toggle-btn" id="toggleGithub">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.35c-2.22.48-2.69-1.07-2.69-1.07-.36-.92-.88-1.17-.88-1.17-.72-.49.05-.48.05-.48.8.06 1.22.82 1.22.82.71 1.21 1.87.86 2.33.66.07-.52.28-.86.5-1.06-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.69 7.69 0 018 3.8c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        Fetch from GitHub
+      </button>
+    </div>
+
+    <!-- Paste panel -->
+    <div class="code-area" id="pastePanel">
+      <div class="code-header">
+        <span class="code-label">Your Code</span>
+        <span class="char-count" id="charCount">0 / 50,000</span>
+      </div>
+      <textarea
+        id="codeInput"
+        spellcheck="false"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        placeholder="Paste any code here...&#10;&#10;Python, JavaScript, Java, C++, Go, Rust, and 12 more languages supported."
+      ></textarea>
+    </div>
+
+    <!-- GitHub panel -->
+    <div class="github-panel" id="githubPanel">
+      <div>
+        <div class="gh-title">Fetch from GitHub</div>
+        <p class="gh-sub">Paste a link to any public GitHub file and we'll load it into the editor automatically.</p>
+      </div>
+      <div class="gh-input-wrap">
+        <input class="gh-input" type="text" id="githubUrl"
+               placeholder="https://github.com/user/repo/blob/main/file.py" />
+        <button class="gh-btn" id="fetchBtn">Fetch file →</button>
+        <div class="gh-msg" id="githubMsg"></div>
+      </div>
+      <div class="gh-example">
+        <div class="gh-ex-label">Example URL</div>
+        <div>https://github.com/username/repo/</div>
+        <div style="padding-left:16px;color:oklch(68% 0.18 145);">blob/main/src/app.py</div>
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="controls-bar">
+      <div class="lang-row">
+        <span class="lang-label">Language</span>
+        <select id="langSelect">
+          <option value="auto">Auto-detect</option>
+          <option value="python">Python</option>
+          <option value="javascript">JavaScript</option>
+          <option value="typescript">TypeScript</option>
+          <option value="java">Java</option>
+          <option value="c">C</option>
+          <option value="cpp">C++</option>
+          <option value="csharp">C#</option>
+          <option value="go">Go</option>
+          <option value="rust">Rust</option>
+          <option value="ruby">Ruby</option>
+          <option value="php">PHP</option>
+          <option value="swift">Swift</option>
+          <option value="kotlin">Kotlin</option>
+          <option value="sql">SQL</option>
+          <option value="bash">Bash / Shell</option>
+          <option value="html">HTML</option>
+          <option value="css">CSS</option>
+        </select>
+      </div>
+
+      <div class="modes-grid">
+        <button class="mode-btn" id="btnFull">
+          <div class="mode-btn-top">
+            <span class="mode-btn-icon">⚡</span>
+            <span class="mode-btn-name">Full Review</span>
+          </div>
+          <div class="mode-btn-desc">Explain + bugs + refactor</div>
+        </button>
+        <button class="mode-btn" id="btnBugs">
+          <div class="mode-btn-top">
+            <span class="mode-btn-icon">🐛</span>
+            <span class="mode-btn-name">Find Bugs</span>
+          </div>
+          <div class="mode-btn-desc">Issues with fixes</div>
+        </button>
+        <button class="mode-btn" id="btnRefactor">
+          <div class="mode-btn-top">
+            <span class="mode-btn-icon">✨</span>
+            <span class="mode-btn-name">Refactor</span>
+          </div>
+          <div class="mode-btn-desc">Before/after snippets</div>
+        </button>
+        <button class="mode-btn" id="btnExplain">
+          <div class="mode-btn-top">
+            <span class="mode-btn-icon">📖</span>
+            <span class="mode-btn-name">Explain</span>
+          </div>
+          <div class="mode-btn-desc">Plain-English walkthrough</div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Right panel ── -->
+  <div class="right-panel">
+    <div class="tab-bar" id="tabBar">
+      <button class="tab active" data-tab="all">Full Review</button>
+      <button class="tab" data-tab="explain">Explanation</button>
+      <button class="tab" data-tab="bugs">Bugs</button>
+      <button class="tab" data-tab="refactor">Refactoring</button>
+    </div>
+
+    <div class="results-area" id="resultsArea">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">⬥</div>
+        <div class="empty-title">Ready to review</div>
+        <p class="empty-sub">Paste your code on the left, pick a language, and choose an analysis mode.</p>
+        <div class="empty-steps">
+          <div class="empty-step"><span class="step-n">01</span>Paste code or fetch from a GitHub URL</div>
+          <div class="empty-step"><span class="step-n">02</span>Select the language (or leave on Auto-detect)</div>
+          <div class="empty-step"><span class="step-n">03</span>Click any of the four analysis modes</div>
+          <div class="empty-step"><span class="step-n">04</span>Ask follow-up questions via the chat button</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Floating chat FAB -->
+<button class="chat-fab" id="chatFab" title="Follow-up chat">
+  <span id="fabIcon">💬</span>
+  <div class="chat-fab-badge" id="chatBadge"></div>
+</button>
+
+<!-- Chat drawer -->
+<div class="chat-drawer" id="chatDrawer">
+  <div class="chat-drawer-header">
+    <div class="chat-drawer-title">Follow-up Chat</div>
+    <button class="chat-close" id="chatClose">×</button>
+  </div>
+  <div class="chat-history" id="chatHistory"></div>
+  <div class="chat-input-area">
+    <input class="chat-input" type="text" id="chatInput"
+           placeholder="Ask about this code…" />
+    <button class="chat-send" id="sendBtn">Send</button>
+  </div>
+</div>
+
+<div id="tweaks-root"></div>
+
+<script>
+(function () {
+  // ── State ──
+  let sections     = { all: '', explain: '', bugs: '', refactor: '' };
+  let activeTab    = 'all';
+  let chatHistory  = [];
+  let currentCode  = '';
+  let currentLang  = '';
+  let waitingReply = false;
+  let chatOpen     = false;
+  let unreadCount  = 0;
+
+  // ── DOM ──
+  const codeInputEl  = document.getElementById('codeInput');
+  const charCountEl  = document.getElementById('charCount');
+  const langSelectEl = document.getElementById('langSelect');
+  const resultsEl    = document.getElementById('resultsArea');
+  const tabBarEl     = document.getElementById('tabBar');
+  const togglePaste  = document.getElementById('togglePaste');
+  const toggleGithub = document.getElementById('toggleGithub');
+  const pastePanel   = document.getElementById('pastePanel');
+  const githubPanel  = document.getElementById('githubPanel');
+  const githubUrlEl  = document.getElementById('githubUrl');
+  const fetchBtnEl   = document.getElementById('fetchBtn');
+  const githubMsgEl  = document.getElementById('githubMsg');
+  const chatFab      = document.getElementById('chatFab');
+  const chatDrawer   = document.getElementById('chatDrawer');
+  const chatClose    = document.getElementById('chatClose');
+  const chatHistEl   = document.getElementById('chatHistory');
+  const chatInputEl  = document.getElementById('chatInput');
+  const sendBtnEl    = document.getElementById('sendBtn');
+  const chatBadge    = document.getElementById('chatBadge');
+  const fabIcon      = document.getElementById('fabIcon');
+
+  // ── marked ──
+  marked.setOptions({
+    gfm: true, breaks: true,
+    highlight(code, lang) {
+      if (lang && hljs.getLanguage(lang)) {
+        return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
+      }
+      return hljs.highlightAuto(code).value;
+    }
+  });
+
+  function renderMd(text) {
+    const div = document.createElement('div');
+    div.className = 'md';
+    div.innerHTML = marked.parse(text || '');
+    return div;
+  }
+
+  // ── Input toggle ──
+  togglePaste.addEventListener('click', () => {
+    togglePaste.classList.add('active');
+    toggleGithub.classList.remove('active');
+    pastePanel.style.display = 'flex';
+    githubPanel.classList.remove('active');
+  });
+  toggleGithub.addEventListener('click', () => {
+    toggleGithub.classList.add('active');
+    togglePaste.classList.remove('active');
+    githubPanel.classList.add('active');
+    pastePanel.style.display = 'none';
+  });
+
+  // ── Char counter ──
+  codeInputEl.addEventListener('input', () => {
+    const n = codeInputEl.value.length;
+    charCountEl.textContent = n.toLocaleString() + ' / 50,000';
+    charCountEl.classList.toggle('warn', n > 50000);
+  });
+
+  // ── Lang detection ──
+  function detectLang(code) {
+    const sel = langSelectEl.value;
+    if (sel !== 'auto') return sel;
+    if (/^\s*def |^import |print\(|elif |#!\/usr\/bin\/python/.test(code)) return 'python';
+    if (/\b(const|let|var)\b.*=|=>|require\(|import .+ from/.test(code)) return 'javascript';
+    if (/\bfun\b .+\(|val |var .+: [A-Z]/.test(code)) return 'kotlin';
+    if (/public\s+class|System\.out\.|@Override|void main/.test(code)) return 'java';
+    if (/#include|int main\s*\(|std::/.test(code)) return 'cpp';
+    if (/^func |^package |:= /.test(code)) return 'go';
+    if (/^fn |let mut |use std::/.test(code)) return 'rust';
+    if (/SELECT |INSERT |UPDATE |CREATE TABLE/i.test(code)) return 'sql';
+    if (/^#!\/bin\/(ba)?sh|^\s*if \[/.test(code)) return 'bash';
+    if (/<[a-z][^>]*>/.test(code)) return 'html';
+    return 'plaintext';
+  }
+
+  // ── Section extraction ──
+  function extractSections(md) {
+    const exM = md.match(/## Explanation([\s\S]*?)(?=## |$)/i);
+    const bgM = md.match(/## Bugs[^\n]*([\s\S]*?)(?=## |$)/i);
+    const rfM = md.match(/## Refactor[^\n]*([\s\S]*?)(?=## |$)/i);
+    sections.all      = md;
+    sections.explain  = exM ? exM[1].trim() : md;
+    sections.bugs     = bgM ? bgM[1].trim() : '';
+    sections.refactor = rfM ? rfM[1].trim() : '';
+  }
+
+  // ── Tab rendering ──
+  function renderTab() {
+    const md = sections[activeTab] || sections.all;
+    resultsEl.innerHTML = '';
+    resultsEl.appendChild(renderMd(md));
+  }
+
+  tabBarEl.querySelectorAll('.tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      tabBarEl.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      btn.classList.add('active');
+      activeTab = btn.dataset.tab;
+      renderTab();
+    });
+  });
+
+  function setTab(name) {
+    activeTab = name;
+    tabBarEl.querySelectorAll('.tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.tab === name);
+    });
+  }
+
+  // ── Busy state ──
+  function setBusy(busy) {
+    ['btnFull','btnBugs','btnRefactor','btnExplain'].forEach(id => {
+      document.getElementById(id).disabled = busy;
+    });
+  }
+
+  // ── Analyze ──
+  async function analyze(mode) {
+    const code = codeInputEl.value.trim();
+    if (!code) return showError('Please paste some code first.');
+    if (code.length > 50000) return showError('Code is too long (max 50,000 chars).');
+
+    currentCode  = code;
+    currentLang  = detectLang(code);
+    chatHistory  = [];
+    chatHistEl.innerHTML = '';
+
+    setBusy(true);
+    resultsEl.innerHTML = '';
+    resultsEl.appendChild(mkLoading('Analyzing your code…'));
+
+    try {
+      const res  = await fetch('/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, lang: currentLang, mode })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
+
+      if (mode === 'full') {
+        extractSections(data.result);
+        setTab('all');
+      } else {
+        sections.all      = data.result;
+        sections.explain  = mode === 'explain'  ? data.result : '';
+        sections.bugs     = mode === 'bugs'     ? data.result : '';
+        sections.refactor = mode === 'refactor' ? data.result : '';
+        setTab(mode);
+      }
+      renderTab();
+      chatFab.classList.add('visible');
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  document.getElementById('btnFull').addEventListener('click', () => analyze('full'));
+  document.getElementById('btnBugs').addEventListener('click', () => analyze('bugs'));
+  document.getElementById('btnRefactor').addEventListener('click', () => analyze('refactor'));
+  document.getElementById('btnExplain').addEventListener('click', () => analyze('explain'));
+
+  // ── GitHub fetch ──
+  fetchBtnEl.addEventListener('click', async () => {
+    const url = githubUrlEl.value.trim();
+    if (!url) return;
+    githubMsgEl.textContent = 'Fetching…';
+    githubMsgEl.className = 'gh-msg';
+    fetchBtnEl.disabled = true;
+    try {
+      const res  = await fetch('/fetch-github?url=' + encodeURIComponent(url));
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
+      codeInputEl.value = data.code;
+      codeInputEl.dispatchEvent(new Event('input'));
+      if (data.lang && data.lang !== 'plaintext') {
+        const opt = langSelectEl.querySelector(`option[value="${data.lang}"]`);
+        if (opt) langSelectEl.value = data.lang;
+      }
+      githubMsgEl.textContent = '✓ Loaded ' + data.filename + (data.truncated ? ' (truncated)' : '');
+      githubMsgEl.className = 'gh-msg ok';
+      togglePaste.click();
+    } catch (err) {
+      githubMsgEl.textContent = '✗ ' + err.message;
+      githubMsgEl.className = 'gh-msg err';
+    } finally {
+      fetchBtnEl.disabled = false;
+    }
+  });
+
+  // ── Chat FAB / drawer ──
+  chatFab.addEventListener('click', () => {
+    chatOpen = !chatOpen;
+    chatDrawer.classList.toggle('open', chatOpen);
+    fabIcon.textContent = chatOpen ? '×' : '💬';
+    if (chatOpen) {
+      unreadCount = 0;
+      chatBadge.classList.remove('visible');
+      chatHistEl.scrollTop = chatHistEl.scrollHeight;
+      chatInputEl.focus();
+    }
+  });
+
+  chatClose.addEventListener('click', () => {
+    chatOpen = false;
+    chatDrawer.classList.remove('open');
+    fabIcon.textContent = '💬';
+  });
+
+  // ── Chat send ──
+  async function sendChat() {
+    const question = chatInputEl.value.trim();
+    if (!question || waitingReply) return;
+
+    appendBubble(question, 'user');
+    chatInputEl.value = '';
+    waitingReply = true;
+    sendBtnEl.disabled = true;
+
+    const thinkEl = document.createElement('div');
+    thinkEl.className = 'chat-thinking';
+    thinkEl.innerHTML = `<span class="dots"><span></span><span></span><span></span></span> Thinking…`;
+    chatHistEl.appendChild(thinkEl);
+    chatHistEl.scrollTop = chatHistEl.scrollHeight;
+
+    try {
+      const res  = await fetch('/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: currentCode, lang: currentLang, history: chatHistory, question })
+      });
+      const data = await res.json();
+      thinkEl.remove();
+      if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
+      chatHistory.push({ role: 'user', content: question });
+      chatHistory.push({ role: 'assistant', content: data.result });
+      appendBubble(data.result, 'ai');
+
+      if (!chatOpen) {
+        unreadCount++;
+        chatBadge.textContent = unreadCount;
+        chatBadge.classList.add('visible');
+      }
+    } catch (err) {
+      thinkEl.remove();
+      appendBubble('Error: ' + err.message, 'ai');
+    } finally {
+      waitingReply = false;
+      sendBtnEl.disabled = false;
+    }
+  }
+
+  sendBtnEl.addEventListener('click', sendChat);
+  chatInputEl.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+  });
+
+  function appendBubble(text, role) {
+    const row = document.createElement('div');
+    row.className = `chat-row ${role}`;
+    const bubble = document.createElement('div');
+    bubble.className = 'chat-bubble';
+    if (role === 'ai') bubble.appendChild(renderMd(text));
+    else bubble.textContent = text;
+    row.appendChild(bubble);
+    chatHistEl.appendChild(row);
+    chatHistEl.scrollTop = chatHistEl.scrollHeight;
+  }
+
+  // ── Helpers ──
+  function mkLoading(msg) {
+    const div = document.createElement('div');
+    div.className = 'loading';
+    div.innerHTML = `<div class="spinner"></div><span>${msg}</span>`;
+    return div;
+  }
+
+  function showError(msg) {
+    resultsEl.innerHTML = '';
+    const div = document.createElement('div');
+    div.className = 'error-box';
+    div.textContent = msg;
+    resultsEl.appendChild(div);
+  }
+})();
+</script>
+
+<script type="text/babel">
+const TWEAK_DEFAULTS = {
+  accentHue: 265,
+  leftPanelWidth: 420,
+  codeFontSize: 12,
+  density: "normal",
+  showDescriptions: true
+};
+
+function AppTweaks() {
+  const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
+
+  React.useEffect(() => {
+    document.documentElement.style.setProperty('--accent',      `oklch(62% 0.22 ${t.accentHue})`);
+    document.documentElement.style.setProperty('--accent-soft', `oklch(62% 0.22 ${t.accentHue} / 0.12)`);
+    document.documentElement.style.setProperty('--accent-glow', `oklch(62% 0.22 ${t.accentHue} / 0.25)`);
+  }, [t.accentHue]);
+
+  React.useEffect(() => {
+    const lp = document.querySelector('.app-body');
+    if (lp) lp.style.gridTemplateColumns = `${t.leftPanelWidth}px 1fr`;
+  }, [t.leftPanelWidth]);
+
+  React.useEffect(() => {
+    const ta = document.getElementById('codeInput');
+    if (ta) ta.style.fontSize = t.codeFontSize + 'px';
+  }, [t.codeFontSize]);
+
+  React.useEffect(() => {
+    const bar = document.querySelector('.controls-bar');
+    if (!bar) return;
+    if (t.density === 'compact') {
+      bar.style.padding = '8px 14px';
+      document.querySelectorAll('.mode-btn').forEach(b => { b.style.padding = '7px 10px'; });
+    } else if (t.density === 'comfortable') {
+      bar.style.padding = '16px 14px';
+      document.querySelectorAll('.mode-btn').forEach(b => { b.style.padding = '14px 12px'; });
+    } else {
+      bar.style.padding = '';
+      document.querySelectorAll('.mode-btn').forEach(b => { b.style.padding = ''; });
+    }
+  }, [t.density]);
+
+  React.useEffect(() => {
+    document.querySelectorAll('.mode-btn-desc').forEach(el => {
+      el.style.display = t.showDescriptions ? '' : 'none';
+    });
+  }, [t.showDescriptions]);
+
+  const hueOptions = [
+    { value: 265, label: 'Indigo' },
+    { value: 220, label: 'Blue' },
+    { value: 160, label: 'Teal' },
+    { value: 145, label: 'Green' },
+    { value: 300, label: 'Purple' },
+    { value: 30,  label: 'Amber' },
+  ];
+
+  return (
+    <TweaksPanel title="Tweaks">
+      <TweakSection label="Accent Color" />
+      <TweakSelect
+        label="Hue"
+        value={t.accentHue}
+        options={hueOptions.map(o => ({ value: o.value, label: o.label }))}
+        onChange={(v) => setTweak('accentHue', Number(v))}
+      />
+      <TweakSection label="Layout" />
+      <TweakSlider
+        label="Left panel width"
+        value={t.leftPanelWidth}
+        min={300} max={600} step={10} unit="px"
+        onChange={(v) => setTweak('leftPanelWidth', v)}
+      />
+      <TweakRadio
+        label="Density"
+        value={t.density}
+        options={['compact', 'normal', 'comfortable']}
+        onChange={(v) => setTweak('density', v)}
+      />
+      <TweakSection label="Code Editor" />
+      <TweakSlider
+        label="Font size"
+        value={t.codeFontSize}
+        min={10} max={18} step={1} unit="px"
+        onChange={(v) => setTweak('codeFontSize', v)}
+      />
+      <TweakSection label="Mode Cards" />
+      <TweakToggle
+        label="Show descriptions"
+        value={t.showDescriptions}
+        onChange={(v) => setTweak('showDescriptions', v)}
+      />
+    </TweaksPanel>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('tweaks-root')).render(<AppTweaks />);
+</script>
+
+</body>
+</html>
